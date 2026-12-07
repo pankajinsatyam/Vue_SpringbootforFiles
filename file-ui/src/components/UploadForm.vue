@@ -3,7 +3,10 @@ import { ref } from 'vue'
 
 const fileName = ref('')
 
-const emit = defineEmits<{
+/*
+define the bell
+*/
+  const emit = defineEmits<{
   add: [name: string]
 }>()
 
