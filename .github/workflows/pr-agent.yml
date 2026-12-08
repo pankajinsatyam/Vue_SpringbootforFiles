@@ -1,0 +1,65 @@
+# PR-Agent: open-source AI code reviewer (https://github.com/The-PR-Agent/pr-agent)
+# What it does: reads the PR diff and posts an AI review, a PR description and
+# code suggestions as comments. A human still approves and merges the PR.
+
+name: PR Agent
+
+# When it runs:
+#  - pull_request: when a PR is opened, reopened or marked ready for review
+#  - issue_comment: when someone types a command like /review or /improve in a PR comment
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review]
+  issue_comment:
+    types: [created]   # only new comments, not edits or deletes
+
+# Only one run per PR at a time; a newer run cancels the older one.
+# This stops someone spamming commands to burn API credits.
+concurrency:
+  group: pr-agent-${{ github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: true
+
+jobs:
+  pr_agent_job:
+    # Security gate: decide who is allowed to trigger the AI reviewer (and use the paid key).
+    #  1. Never run for bots, so the agent does not reply to itself.
+    #  2. Automatic PR runs: only for PRs from branches in THIS repo, not from forks.
+    #  3. Comment commands: only on pull requests, and only when the commenter is a
+    #     trusted person (repo owner, org member, or invited collaborator).
+    #     Random outside users on a public repo are ignored.
+    if: >-
+      github.event.sender.type != 'Bot' &&
+      (
+        (github.event_name == 'pull_request' &&
+         github.event.pull_request.head.repo.full_name == github.repository)
+        ||
+        (github.event_name == 'issue_comment' &&
+         github.event.issue.pull_request &&
+         contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 10   # stop a stuck run so it does not keep using resources
+
+    # Least privilege: read the code, write only comments on PRs and issues
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+
+    name: Run PR-Agent on every pull request, respond to user comments
+    steps:
+      # Step: run the PR-Agent action, which fetches the PR via the GitHub API
+      # (no checkout needed) and sends the diff to the AI model
+      - name: PR Agent action step
+        id: pragent
+        uses: the-pr-agent/pr-agent@main
+        env:
+          # Your OpenAI API key, stored as a repository secret named OPENAI_KEY
+          OPENAI_KEY: ${{ secrets.OPENAI_KEY }}
+          # Built-in GitHub token so the agent can post comments
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+          # Which tools run automatically on each new PR
+          github_action_config.auto_review: "true"     # review: risks, bugs, security
+          github_action_config.auto_describe: "true"   # writes a PR summary
+          github_action_config.auto_improve: "true"    # inline code suggestions

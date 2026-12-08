@@ -1,0 +1,20 @@
+# PR-Agent settings for this repo (read automatically by the GitHub Action).
+# Full list of options: https://github.com/The-PR-Agent/pr-agent/blob/main/pr_agent/settings/configuration.toml
+
+# Review behaviour: what the AI reviewer should focus on
+[pr_reviewer]
+extra_instructions = """
+This repo has a Spring Boot (Java, Maven) backend in file-app/ and a Vue.js frontend in file-ui/.
+Focus on:
+- Security: file upload/download handling (path traversal, file size and type checks), input validation, CORS, secrets in code.
+- Error handling and proper HTTP status codes in Spring controllers.
+- Resource leaks (unclosed streams) and blocking calls in the backend.
+- Vue: unhandled API errors, user feedback on upload failure, no hard-coded backend URLs.
+Keep findings short and practical.
+"""
+num_max_findings = 5           # limit noise: at most 5 findings per review
+require_tests_review = true    # flag when changes have no tests
+
+# Code suggestions behaviour
+[pr_code_suggestions]
+num_code_suggestions_per_chunk = 3   # keep suggestions focused
