@@ -12,10 +12,6 @@ on:
   issue_comment:
     types: [created]
 
-# One run per PR at a time; a newer run cancels the older one (saves API credits)
-concurrency:
-  group: langgraph-review-${{ github.event.pull_request.number || github.event.issue.number }}
-  cancel-in-progress: true
 
 jobs:
   langgraph_review_job:
@@ -35,6 +31,13 @@ jobs:
          contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
       )
     runs-on: ubuntu-latest
+
+    # One run per PR at a time; a newer run cancels the older one (saves API credits).
+    # It sits on the JOB, not the workflow, so only runs that pass the gate above
+    # take part. A normal comment like "Done" is skipped and cancels nothing.
+    concurrency:
+      group: langgraph-review-${{ github.event.pull_request.number || github.event.issue.number }}
+      cancel-in-progress: true
     timeout-minutes: 10
 
     # Least privilege: read code, write only comments
@@ -76,8 +79,10 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
           REPO_PATH: ${{ github.workspace }}           # the whole repo, for read_file/search_code
           MODEL: gpt-5-nano
-          # Optional: turn on LangSmith tracing to watch each step of the graph
-          # LANGSMITH_TRACING: "true"
-          # LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
-          # LANGSMITH_PROJECT: pr-review-agent
+          # LangSmith tracing: LangChain/LangGraph send every graph step, tool call
+          # and AI call to LangSmith on their own once these are set.
+          # Switched on only if the LANGSMITH_API_KEY secret exists.
+          LANGSMITH_TRACING: ${{ secrets.LANGSMITH_API_KEY != '' && 'true' || 'false' }}
+          LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
+          LANGSMITH_PROJECT: pr-reviewers                # same project as PR-Agent
         run: python run_pr_review.py
