@@ -79,8 +79,10 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
           REPO_PATH: ${{ github.workspace }}           # the whole repo, for read_file/search_code
           MODEL: gpt-5-nano
-          # Optional: turn on LangSmith tracing to watch each step of the graph
-          # LANGSMITH_TRACING: "true"
-          # LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
-          # LANGSMITH_PROJECT: pr-review-agent
+          # LangSmith tracing: LangChain/LangGraph send every graph step, tool call
+          # and AI call to LangSmith on their own once these are set.
+          # Switched on only if the LANGSMITH_API_KEY secret exists.
+          LANGSMITH_TRACING: ${{ secrets.LANGSMITH_API_KEY != '' && 'true' || 'false' }}
+          LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
+          LANGSMITH_PROJECT: pr-reviewers                # same project as PR-Agent
         run: python run_pr_review.py

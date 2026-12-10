@@ -68,3 +68,15 @@ jobs:
           github_action_config.auto_review: "true"     # review: risks, bugs, security
           github_action_config.auto_describe: "true"   # writes a PR summary
           github_action_config.auto_improve: "true"    # inline code suggestions
+
+          # LangSmith tracing. PR-Agent is not LangChain: it calls the AI through
+          # LiteLLM, and LiteLLM has a built-in "langsmith" callback that sends
+          # every AI call (prompt, answer, tokens, time) to LangSmith.
+          # Switched on only if the LANGSMITH_API_KEY secret exists, so the
+          # workflow still works without it.
+          LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
+          LANGSMITH_PROJECT: pr-reviewers                # same project as our agent
+          LANGSMITH_DEFAULT_RUN_NAME: pr-agent           # name shown for each call
+          litellm.enable_callbacks: ${{ secrets.LANGSMITH_API_KEY != '' && 'true' || 'false' }}
+          litellm.success_callback: ${{ secrets.LANGSMITH_API_KEY != '' && '["langsmith"]' || '[]' }}
+          litellm.failure_callback: ${{ secrets.LANGSMITH_API_KEY != '' && '["langsmith"]' || '[]' }}

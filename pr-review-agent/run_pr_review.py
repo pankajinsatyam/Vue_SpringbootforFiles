@@ -42,8 +42,16 @@ def main():
     # 2. Run the graph
     agent = build_pr_review_agent(get_llm(), repo_root)
     start = {"pr": pr, "files": files, "extra_instructions": extra}
-    # recursion_limit = max graph steps; the tool budget inside the agent stops it earlier
-    result = agent.invoke(start, {"recursion_limit": 40})
+    # recursion_limit = max graph steps; the tool budget inside the agent stops it earlier.
+    # run_name / tags / metadata only matter for LangSmith: they make each trace easy
+    # to find and to compare with PR-Agent's calls for the same PR.
+    config = {
+        "recursion_limit": 40,
+        "run_name": "langgraph-reviewer",
+        "tags": ["langgraph-reviewer", f"pr-{number}"],
+        "metadata": {"repo": repo, "pr": number, "head_sha": pr["head_sha"]},
+    }
+    result = agent.invoke(start, config)
 
     for step in explored_steps(result["messages"]):
         print("  ->", step)
