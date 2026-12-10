@@ -1,0 +1,88 @@
+# Our own LangGraph PR reviewer (code lives in the pr-review-agent/ folder of this repo).
+# Runs side by side with PR-Agent so we can compare the two reviews on the same PR.
+
+name: LangGraph PR Review
+
+# When it runs: same as PR-Agent, plus a command of its own.
+#  - pull_request: PR opened, reopened or marked ready for review
+#  - issue_comment: someone types /agent-review in a PR comment
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review]
+  issue_comment:
+    types: [created]
+
+
+jobs:
+  langgraph_review_job:
+    # Same security gate as PR-Agent:
+    #  - never for bots
+    #  - automatic runs only for PRs from branches in THIS repo (not forks)
+    #  - comment runs only for /agent-review on a PR, by owner/member/collaborator
+    if: >-
+      github.event.sender.type != 'Bot' &&
+      (
+        (github.event_name == 'pull_request' &&
+         github.event.pull_request.head.repo.full_name == github.repository)
+        ||
+        (github.event_name == 'issue_comment' &&
+         github.event.issue.pull_request &&
+         startsWith(github.event.comment.body, '/agent-review') &&
+         contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
+      )
+    runs-on: ubuntu-latest
+
+    # One run per PR at a time; a newer run cancels the older one (saves API credits).
+    # It sits on the JOB, not the workflow, so only runs that pass the gate above
+    # take part. A normal comment like "Done" is skipped and cancels nothing.
+    concurrency:
+      group: langgraph-review-${{ github.event.pull_request.number || github.event.issue.number }}
+      cancel-in-progress: true
+    timeout-minutes: 10
+
+    # Least privilege: read code, write only comments
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+
+    env:
+      PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+
+    steps:
+      # Check out GitHub's "merge preview" of the PR: main + the PR's changes.
+      # It holds BOTH the app code to review and our agent (pr-review-agent/ folder,
+      # which comes from main even if the PR branch is older than the agent).
+      # The agent's tools read the app code as text; the app is never built or run.
+      # Safe enough here because the gate above blocks forks and untrusted users.
+      - name: Check out the PR code
+        uses: actions/checkout@v4
+        with:
+          ref: refs/pull/${{ env.PR_NUMBER }}/merge
+          persist-credentials: false   # don't leave the token in .git/config
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pr-review-agent/requirements.txt
+
+      - name: Install agent packages
+        run: pip install -r pr-review-agent/requirements.txt
+
+      - name: Run the LangGraph reviewer
+        working-directory: pr-review-agent
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_KEY }}    # same secret PR-Agent uses
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          REPO_PATH: ${{ github.workspace }}           # the whole repo, for read_file/search_code
+          MODEL: gpt-5-nano
+          # LangSmith tracing: LangChain/LangGraph send every graph step, tool call
+          # and AI call to LangSmith on their own once these are set.
+          # Switched on only if the LANGSMITH_API_KEY secret exists.
+          LANGSMITH_TRACING: ${{ secrets.LANGSMITH_API_KEY != '' && 'true' || 'false' }}
+          LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
+          LANGSMITH_PROJECT: pr-reviewers                # same project as PR-Agent
+        run: python run_pr_review.py

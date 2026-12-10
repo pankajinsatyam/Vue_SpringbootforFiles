@@ -13,18 +13,14 @@ on:
   issue_comment:
     types: [created]   # only new comments, not edits or deletes
 
-# Only one run per PR at a time; a newer run cancels the older one.
-# This stops someone spamming commands to burn API credits.
-concurrency:
-  group: pr-agent-${{ github.event.pull_request.number || github.event.issue.number }}
-  cancel-in-progress: true
 
 jobs:
   pr_agent_job:
     # Security gate: decide who is allowed to trigger the AI reviewer (and use the paid key).
     #  1. Never run for bots, so the agent does not reply to itself.
     #  2. Automatic PR runs: only for PRs from branches in THIS repo, not from forks.
-    #  3. Comment commands: only on pull requests, and only when the commenter is a
+    #  3. Comment commands: only on pull requests, only for comments that start with '/'
+    #     (but not /agent-review, which is for our LangGraph reviewer), and only when the commenter is a
     #     trusted person (repo owner, org member, or invited collaborator).
     #     Random outside users on a public repo are ignored.
     if: >-
@@ -35,9 +31,18 @@ jobs:
         ||
         (github.event_name == 'issue_comment' &&
          github.event.issue.pull_request &&
+         startsWith(github.event.comment.body, '/') &&
+         !startsWith(github.event.comment.body, '/agent-review') &&
          contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
       )
     runs-on: ubuntu-latest
+
+    # One run per PR at a time; a newer run cancels the older one (saves API credits).
+    # It sits on the JOB, not the workflow, so only runs that pass the gate above
+    # take part. A normal comment like "Done" is skipped and cancels nothing.
+    concurrency:
+      group: pr-agent-${{ github.event.pull_request.number || github.event.issue.number }}
+      cancel-in-progress: true
     timeout-minutes: 10   # stop a stuck run so it does not keep using resources
 
     # Least privilege: read the code, write only comments on PRs and issues
@@ -63,3 +68,15 @@ jobs:
           github_action_config.auto_review: "true"     # review: risks, bugs, security
           github_action_config.auto_describe: "true"   # writes a PR summary
           github_action_config.auto_improve: "true"    # inline code suggestions
+
+          # LangSmith tracing. PR-Agent is not LangChain: it calls the AI through
+          # LiteLLM, and LiteLLM has a built-in "langsmith" callback that sends
+          # every AI call (prompt, answer, tokens, time) to LangSmith.
+          # Switched on only if the LANGSMITH_API_KEY secret exists, so the
+          # workflow still works without it.
+          LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
+          LANGSMITH_PROJECT: pr-reviewers                # same project as our agent
+          LANGSMITH_DEFAULT_RUN_NAME: pr-agent           # name shown for each call
+          litellm.enable_callbacks: ${{ secrets.LANGSMITH_API_KEY != '' && 'true' || 'false' }}
+          litellm.success_callback: ${{ secrets.LANGSMITH_API_KEY != '' && '["langsmith"]' || '[]' }}
+          litellm.failure_callback: ${{ secrets.LANGSMITH_API_KEY != '' && '["langsmith"]' || '[]' }}
