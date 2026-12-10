@@ -12,10 +12,6 @@ on:
   issue_comment:
     types: [created]
 
-# One run per PR at a time; a newer run cancels the older one (saves API credits)
-concurrency:
-  group: langgraph-review-${{ github.event.pull_request.number || github.event.issue.number }}
-  cancel-in-progress: true
 
 jobs:
   langgraph_review_job:
@@ -35,6 +31,13 @@ jobs:
          contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
       )
     runs-on: ubuntu-latest
+
+    # One run per PR at a time; a newer run cancels the older one (saves API credits).
+    # It sits on the JOB, not the workflow, so only runs that pass the gate above
+    # take part. A normal comment like "Done" is skipped and cancels nothing.
+    concurrency:
+      group: langgraph-review-${{ github.event.pull_request.number || github.event.issue.number }}
+      cancel-in-progress: true
     timeout-minutes: 10
 
     # Least privilege: read code, write only comments
