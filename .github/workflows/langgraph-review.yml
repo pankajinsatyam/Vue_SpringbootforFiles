@@ -47,14 +47,15 @@ jobs:
       PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
 
     steps:
-      # Check out the PR's code. It holds BOTH the app code to review
-      # and our agent (in the pr-review-agent/ folder).
+      # Check out GitHub's "merge preview" of the PR: main + the PR's changes.
+      # It holds BOTH the app code to review and our agent (pr-review-agent/ folder,
+      # which comes from main even if the PR branch is older than the agent).
       # The agent's tools read the app code as text; the app is never built or run.
       # Safe enough here because the gate above blocks forks and untrusted users.
       - name: Check out the PR code
         uses: actions/checkout@v4
         with:
-          ref: refs/pull/${{ env.PR_NUMBER }}/head
+          ref: refs/pull/${{ env.PR_NUMBER }}/merge
           persist-credentials: false   # don't leave the token in .git/config
 
       - name: Set up Python
