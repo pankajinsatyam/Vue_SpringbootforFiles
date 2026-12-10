@@ -1,0 +1,91 @@
+# Our own LangGraph PR reviewer (code lives in pankajinsatyam/DevSecOps-agent).
+# Runs side by side with PR-Agent so we can compare the two reviews on the same PR.
+
+name: LangGraph PR Review
+
+# When it runs: same as PR-Agent, plus a command of its own.
+#  - pull_request: PR opened, reopened or marked ready for review
+#  - issue_comment: someone types /agent-review in a PR comment
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review]
+  issue_comment:
+    types: [created]
+
+# One run per PR at a time; a newer run cancels the older one (saves API credits)
+concurrency:
+  group: langgraph-review-${{ github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: true
+
+jobs:
+  langgraph_review_job:
+    # Same security gate as PR-Agent:
+    #  - never for bots
+    #  - automatic runs only for PRs from branches in THIS repo (not forks)
+    #  - comment runs only for /agent-review on a PR, by owner/member/collaborator
+    if: >-
+      github.event.sender.type != 'Bot' &&
+      (
+        (github.event_name == 'pull_request' &&
+         github.event.pull_request.head.repo.full_name == github.repository)
+        ||
+        (github.event_name == 'issue_comment' &&
+         github.event.issue.pull_request &&
+         startsWith(github.event.comment.body, '/agent-review') &&
+         contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    # Least privilege: read code, write only comments
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+
+    env:
+      PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+
+    steps:
+      # Unlike PR-Agent, our agent needs the code ON DISK so its tools
+      # (read_file, search_code) can open files outside the diff.
+      # We check out the PR's head commit. The code is only READ as text, never run.
+      - name: Check out the PR code
+        uses: actions/checkout@v4
+        with:
+          ref: refs/pull/${{ env.PR_NUMBER }}/head
+          path: target
+          persist-credentials: false   # don't leave the token in .git/config
+
+      # The agent's own code, from the DevSecOps-agent repo
+      - name: Check out the agent code
+        uses: actions/checkout@v4
+        with:
+          repository: pankajinsatyam/DevSecOps-agent
+          ref: main
+          path: agent
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: agent/requirements.txt
+
+      - name: Install agent packages
+        run: pip install -r agent/requirements.txt
+
+      - name: Run the LangGraph reviewer
+        working-directory: agent
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_KEY }}    # same secret PR-Agent uses
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          REPO_PATH: ${{ github.workspace }}/target
+          MODEL: gpt-5-nano
+          # Optional: turn on LangSmith tracing to watch each step of the graph
+          # LANGSMITH_TRACING: "true"
+          # LANGSMITH_API_KEY: ${{ secrets.LANGSMITH_API_KEY }}
+          # LANGSMITH_PROJECT: pr-review-agent
+        run: python run_pr_review.py
