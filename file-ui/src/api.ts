@@ -18,3 +18,8 @@ export async function completeFile(id: number): Promise<FileItem> {
   const response = await fetch(`/files/${id}/done`, { method: 'PUT' })
   return response.json()
 }
+
+export async function deleteFile(id: number): Promise<FileItem> {
+  const response = await fetch(`/files/${id}`, { method: 'DELETE' })
+  return response.json()
+}
